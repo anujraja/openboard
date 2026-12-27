@@ -283,7 +283,7 @@ public sealed class SettingsWindow : Window
             SettingsTab.Sidebar => SidebarPage(),
             SettingsTab.Board => Board(),
             SettingsTab.Data => Data(),
-            SettingsTab.Connectors => new FrameworkElement[] { new ConnectorPanel(Model.Store, this) },
+            SettingsTab.Connectors => Connectors(),
             _ => IconPage(),
         })
         {
@@ -572,6 +572,30 @@ public sealed class SettingsWindow : Window
         var import = Ui.Button("Import…", () => _ = DataTransfer.Import(shell, this)).Id("setting-import");
         var export = Ui.Button("Export…", () => _ = DataTransfer.Export(shell, this)).Id("setting-export");
         yield return Card(SettingEntry.Transfer, "Move your data to another computer or keep a copy anywhere. The file is the same JSON the Mac app reads.", Ui.Row(8, import, export), "");
+    }
+
+    private IEnumerable<FrameworkElement> Connectors()
+    {
+        var toggle = new ToggleSwitch
+        {
+            IsOn = Model.ConnectorSchedulerRunning, OnContent = "On", OffContent = "Off", MinWidth = 0
+        }.Id("setting-run-connectors", SettingEntry.RunConnectors.Title);
+        toggle.Toggled += (_, _) =>
+        {
+            if (toggle.IsOn == Model.ConnectorSchedulerRunning) return;
+            try
+            {
+                Model.SetConnectorScheduler(toggle.IsOn);
+                Settings.Set(SettingKey.RunConnectors, toggle.IsOn);
+            }
+            catch (CoreException error)
+            {
+                toggle.IsOn = Model.ConnectorSchedulerRunning;
+                ShowError(error.UserMessage);
+            }
+        };
+        yield return Card(SettingEntry.RunConnectors, "Allow schedules and Run now while OpenBoard is open.", toggle, "\uE823");
+        yield return new ConnectorPanel(Model.Store, this, canRun: () => Model.ConnectorSchedulerRunning);
     }
 
     private IEnumerable<FrameworkElement> IconPage()

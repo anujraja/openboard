@@ -11,19 +11,26 @@ internal sealed partial class ConnectorPanel : UserControl
     private readonly ProjectStore store;
     private readonly Window owner;
     private readonly string? projectId;
-    private readonly StackPanel cards = Ui.Column(12);
-    private readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+    private readonly Func<bool>? canRun;
+    private readonly StackPanel cards = Ui.Column(6);
+    private readonly TextBlock message = new()
+    {
+        TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, Visibility = Visibility.Collapsed
+    };
     private readonly Dictionary<string, Action<JsonElement>> status = new();
     private readonly DispatcherTimer poll = new() { Interval = TimeSpan.FromSeconds(1) };
     private ulong generation;
     private readonly HashSet<string> expanded = new();
     private readonly StackPanel body = Ui.Column(10);
 
-    public ConnectorPanel(ProjectStore store, Window owner, string? projectId = null)
+    public ConnectorPanel(ProjectStore store, Window owner, string? projectId = null, Func<bool>? canRun = null)
     {
         this.store = store;
         this.owner = owner;
         this.projectId = projectId;
+        this.canRun = canRun;
+        message.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+            message.Visibility = message.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible);
         Content = body;
         if (projectId is null)
         {
@@ -42,10 +49,21 @@ internal sealed partial class ConnectorPanel : UserControl
                 }
                 catch (CoreException error) { message.Text = error.Message; }
             };
-            var path = new TextBox { Header = "Connector folder", PlaceholderText = "Folder containing connector.json" };
-            body.Children.Add(path);
-            body.Children.Add(Ui.Row(8, Browse(path, "folder"), Ui.Button("Review installation", () => Review(path.Text.Trim())),
-                Ui.Button("Refresh", Refresh)));
+            var path = new TextBox { PlaceholderText = "Folder containing connector.json" }
+                .Id("connector-folder", "Connector folder");
+            var review = Ui.Button("Review installation", () => Review(path.Text.Trim()), accent: true)
+                .Id("connector-review");
+            review.IsEnabled = false;
+            path.TextChanged += (_, _) => review.IsEnabled = !string.IsNullOrWhiteSpace(path.Text);
+            body.Children.Add(Ui.Card(Ui.Column(10,
+                Ui.BodyStrong("Install a connector"),
+                Ui.Text("Only add programs you trust. They run as you and can access files and the network.",
+                    13, null, Ui.TextSecondary, wrap: true),
+                Ui.Columns("*,auto", path, Browse(path, "folder").Margin(8, 0, 0, 0)),
+                review), 16, 4));
+            body.Children.Add(Ui.Columns("*,auto",
+                Ui.BodyStrong("Installed connectors").Margin(2, 8, 0, 0),
+                Ui.IconButton("\uE72C", "Refresh connectors", Refresh, 14).Id("connector-refresh")).Margin(0, 8, 0, 0));
         }
         else body.Children.Add(Ui.Caption("Connector changes save immediately, even if you cancel project edits."));
         body.Children.Add(message);
@@ -56,7 +74,8 @@ internal sealed partial class ConnectorPanel : UserControl
     private static string Text(JsonElement item, string key) => item.GetProperty(key).ToString();
 
     private static string Permissions(JsonElement info) => string.Join("\n",
-        info.GetProperty("permissions").EnumerateArray().Select(p => Text(p, "name") + " — " + Text(p, "means")));
+        info.GetProperty("permissions").EnumerateArray().Select(p =>
+            (p.GetProperty("is_new").GetBoolean() ? "New · " : "") + Text(p, "means")));
 
     private async void Review(string folder)
     {
@@ -67,7 +86,12 @@ internal sealed partial class ConnectorPanel : UserControl
             var prompt = new ContentDialog
             {
                 XamlRoot = XamlRoot, Title = Text(info, "name") + " " + Text(info, "version"),
-                Content = $"This program runs with your user permissions. Only install code you trust.\n{folder}\n\n{Permissions(info)}",
+                Content = new ScrollViewer { MaxHeight = 340, Content = new TextBlock
+                {
+                    TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true,
+                    Text = $"{Text(info, "id")} · {Text(info, "author")}\n{folder}\n\n{Permissions(info)}\n\n" +
+                        "These permissions limit OpenBoard commands. The program can still access files and the network as you."
+                } },
                 PrimaryButtonText = "Install or update", CloseButtonText = "Cancel"
             };
             if (await prompt.ShowAsync() == ContentDialogResult.Primary)
@@ -130,14 +154,40 @@ internal sealed partial class ConnectorPanel : UserControl
         var card = new Expander
         {
             IsExpanded = expanded.Contains(id),
-            Header = Text(info, "name") + (enabled ? " · On" : " · Off") +
-                (Text(info, "attention").Length == 0 ? "" : " · Needs attention"),
+            Header = ConnectorHeader(info, enabled),
             Content = fields, HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch
-        };
+        }.Id($"connector-{id}", Text(info, "name"));
+        if (projectId is null)
+        {
+            var update = status[id];
+            status[id] = snapshot =>
+            {
+                card.Header = ConnectorHeader(snapshot, snapshot.GetProperty("enabled").GetBoolean());
+                update(snapshot);
+            };
+        }
         card.Expanding += (_, _) => expanded.Add(id);
         card.Collapsed += (_, _) => expanded.Remove(id);
         return card;
+    }
+
+    private static FrameworkElement ConnectorHeader(JsonElement info, bool enabled)
+    {
+        var mode = Text(info, "mode") switch
+        {
+            "schedule" => "Schedule · " + Text(info, "every"),
+            "on-change" => "On change",
+            "always" => "Continuous",
+            _ => "Manual"
+        };
+        var network = info.GetProperty("permissions").EnumerateArray().Any(p => Text(p, "name") == "network");
+        var state = Text(info, "attention").Length > 0 ? "Needs attention"
+            : info.GetProperty("running").GetBoolean() ? "Running" : enabled ? "On" : "Off";
+        var name = Ui.Text(Text(info, "name"), 14, Microsoft.UI.Text.FontWeights.SemiBold, wrap: true);
+        var meta = Ui.Text(mode + (network ? " · Network" : ""), 12, null, Ui.TextSecondary, wrap: true);
+        return Ui.Columns("auto,*,auto", Ui.Icon("\uE71B", 17, Ui.TextSecondary).Margin(0, 0, 14, 0),
+            Ui.Column(3, name, meta), Ui.Caption(state).Margin(8, 0, 8, 0)).Margin(0, 10, 0, 10);
     }
 
     private Button Browse(TextBox input, string kind) => Ui.Button("Browse…", async () =>
@@ -177,9 +227,9 @@ internal sealed partial class ConnectorPanel : UserControl
             current = parsed.RootElement.ToString();
         }
         var label = Text(field, "label") + (field.GetProperty("required").GetBoolean() ? " *" : "");
-        var editor = Ui.Column(5, Ui.Caption(label));
+        var editor = Ui.Column(6, Ui.BodyStrong(label));
         var help = Text(field, "help");
-        if (help.Length > 0) editor.Children.Add(new TextBlock { Text = help, TextWrapping = TextWrapping.Wrap });
+        if (help.Length > 0) editor.Children.Add(Ui.Text(help, 13, null, Ui.TextSecondary, wrap: true));
         Func<string> read;
         Action? afterSave = null;
         if (kind == "secret")
@@ -307,7 +357,11 @@ internal sealed partial class ConnectorPanel : UserControl
         editor.Children.Add(Ui.Row(6, Ui.Button("Save", () =>
         {
             string text;
-            try { text = read(); }
+            try
+            {
+                text = read();
+                if (kind == "text") ConnectorField.ValidateText(text, Text(field, "pattern"));
+            }
             catch (ArgumentException error) { message.Text = error.Message; return; }
             if (kind == "secret" && text.Length == 0) return;
             Execute("set", new JsonObject { ["id"] = id, ["key"] = key, ["project_id"] = projectId, ["value_json"] = ConnectorField.Json(kind, text) }, false, afterSave);
@@ -358,7 +412,16 @@ internal sealed partial class ConnectorPanel : UserControl
         fields.Children.Add(Ui.Caption(Text(info, "attention") + " " + Text(info, "live_status")));
         var running = info.GetProperty("running").GetBoolean();
         fields.Children.Add(Ui.Row(6,
-            Ui.Button(running ? "Stop" : "Run now", () => Execute(running ? "cancel" : "run", new JsonObject { ["id"] = id }, false)),
+            Ui.Button(running ? "Stop" : "Run now", () =>
+            {
+                if (!running && canRun?.Invoke() != true)
+                {
+                    message.Text = "Turn on Run enabled connectors first.";
+                    message.StartBringIntoView();
+                    return;
+                }
+                Execute(running ? "cancel" : "run", new JsonObject { ["id"] = id }, false);
+            }),
             info.GetProperty("check").GetBoolean() ? Ui.Button("Validate", () => Execute("check", new JsonObject { ["id"] = id }, false)) : null,
             Ui.Button("View log", () => Execute("log", new JsonObject { ["id"] = id }, false))));
         var question = info.GetProperty("question");

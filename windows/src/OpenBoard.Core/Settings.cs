@@ -27,6 +27,7 @@ public static class SettingKey
     public const string ConfirmDeletes = "confirmDeletes";
     public const string DismissDialogsOnOutsideClick = "dismissDialogsOnOutsideClick";
     public const string AutomaticBackups = "automaticBackups";
+    public const string RunConnectors = "runConnectors";
     public const string BackUpAttachments = "backUpAttachments";
     public const string LastBackupAt = "lastBackupAt";
     public const string SettingsTab = "settingsTab";
@@ -128,6 +129,7 @@ public sealed class AppSettings
         [SettingKey.ConfirmDeletes] = true,
         [SettingKey.DismissDialogsOnOutsideClick] = true,
         [SettingKey.AutomaticBackups] = true,
+        [SettingKey.RunConnectors] = false,
         [SettingKey.BackUpAttachments] = true,
         [SettingKey.SwipeBetweenProjects] = true,
         [SettingKey.ThemeTint] = "window",

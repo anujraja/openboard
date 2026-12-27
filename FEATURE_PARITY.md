@@ -216,7 +216,7 @@ Headline gaps:
 |---|---|---|---|
 | Connector management GUI (install, fields, secrets, permissions, schedule, test, actions, log, run/stop, reset) | ✅ Settings › Connectors, full manifest-field rendering | ✅ Settings › Connectors with permission review, live status, file pickers and visual mappings | ◐ Settings lists installed connectors, missing settings and Run now for enabled one-shot jobs; Ctrl+K → Configure connectors edits global scalar fields and secrets. Other operations use the CLI |
 | Per-project connector enable + settings | ✅ in Project Settings | ✅ Project Settings, changes save immediately | ❌ CLI (`connector enable/set … --project`) |
-| Scheduler runs while the app is open | ✅ in-process hub, 1s generation poll | ✅ in-process hub, 1s generation poll; one scheduler per store | ❌ run `connector serve` separately |
+| Scheduler runs while the app is open | ✅ in-process hub, 1s generation poll | ✅ opt in under Settings › Connectors, one scheduler per store | ❌ run `connector serve` separately |
 | Attention indicator outside Settings | ✅ puzzle button appears in the bottom bar while a connector needs attention | ✅ button in the bottom bar while a connector needs attention | ❌ |
 | Run All Connectors from menu/palette | ✅ ⌥⌘R | ✅ Ctrl+F5, File menu and command palette | ❌ CLI (`connector run ID` each, or `connector serve`) |
 | Connector questions (e.g. S3 Sync's Send or Discard after rejoining) | ✅ dialog over the window with Decide Later, and on the connector's row | ◐ choices on the connector's card in Settings, no separate dialog | ❌ CLI (`connector run ID` prints it; `--action` answers) |

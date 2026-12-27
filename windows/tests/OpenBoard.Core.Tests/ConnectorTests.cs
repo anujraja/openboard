@@ -7,6 +7,46 @@ namespace OpenBoard.Core.Tests;
 public class ConnectorTests
 {
     [Fact]
+    public void BackgroundExecutionRequiresOptInAndCanBeStopped()
+    {
+        using var temp = new TempStore();
+        using var other = ProjectStore.Open(temp.Path);
+        var model = temp.Model();
+        Assert.False(model.Settings.Bool(SettingKey.RunConnectors));
+        Assert.False(model.ConnectorSchedulerRunning);
+        Assert.Contains(SettingEntry.Matching("schedule"), entry => entry.Pane == SettingsTab.Connectors);
+        model.RunAllConnectors();
+        Assert.Contains("Run enabled connectors", model.ErrorMessage);
+        try
+        {
+            model.SetConnectorScheduler(true);
+            Assert.True(model.ConnectorSchedulerRunning);
+            Assert.False(other.Hub("start").GetBoolean());
+            model.SetConnectorScheduler(false);
+            Assert.False(model.ConnectorSchedulerRunning);
+            Assert.True(other.Hub("start").GetBoolean());
+            Assert.Throws<CoreException>(() => model.SetConnectorScheduler(true));
+            Assert.False(model.ConnectorSchedulerRunning);
+        }
+        finally
+        {
+            model.SetConnectorScheduler(false);
+            other.Hub("stop");
+        }
+    }
+
+    [Fact]
+    public void TextFieldsRespectConnectorPatternsAndHandleInvalidPatterns()
+    {
+        ConnectorField.ValidateText(" WEB ", "^[A-Z]{3}$");
+        ConnectorField.ValidateText("anything", "");
+        ConnectorField.ValidateText("", "^[A-Z]{3}$");
+        Assert.Throws<ArgumentException>(() => ConnectorField.ValidateText("abc123", "^[A-Z]{3}$"));
+        Assert.Throws<ArgumentException>(() => ConnectorField.ValidateText("abc", "["));
+        Assert.Throws<ArgumentException>(() => ConnectorField.ValidateText("abc", "(?=abc)"));
+    }
+
+    [Fact]
     public void RunsOneSchedulerAndKeepsProjectSettingsSeparate()
     {
         using var temp = new TempStore(seeded: true);

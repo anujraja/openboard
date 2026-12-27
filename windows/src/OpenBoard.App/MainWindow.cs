@@ -187,7 +187,7 @@ public sealed class MainWindow : Window
         if (!launch.IsTest)
         {
             RunBackup();
-            try { model.Store.Hub("start"); }
+            try { model.SetConnectorScheduler(Settings.Bool(SettingKey.RunConnectors)); }
             catch (CoreException error) { model.ErrorMessage = error.UserMessage; }
         }
         AppWindow.Closing += (_, _) => IsClosing = true;
@@ -196,9 +196,9 @@ public sealed class MainWindow : Window
             IsClosing = true;
             SaveBounds();
             poll.Stop();
-            if (!launch.IsTest)
+            if (model.ConnectorSchedulerRunning)
             {
-                try { model.Store.Hub("stop"); }
+                try { model.SetConnectorScheduler(false); }
                 catch (CoreException error) { Program.Log(error.Message); }
             }
             backups.Stop();

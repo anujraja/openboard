@@ -121,6 +121,9 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
     public static readonly SettingEntry DataFile = new(
         "dataFile", SettingsTab.Data, "Data file",
         Keywords: "location path folder sqlite database storage show in explorer");
+    public static readonly SettingEntry RunConnectors = new(
+        SettingKey.RunConnectors, SettingsTab.Connectors, "Run enabled connectors",
+        Keywords: "background automatic schedule sync integrations settings");
     public static readonly SettingEntry AutomaticBackups = new(
         SettingKey.AutomaticBackups, SettingsTab.Data, "Back up automatically every day", BackupsSection,
         Keywords: "backup daily");
@@ -150,7 +153,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
             SidebarAutoHides, ThemeTint, SwipeBetweenProjects, SidebarShowsPlanning,
             CardStyle, ShowTaskId, ShowPriority, ShowLabels, ShowDueDate, ShowModule, ShowBacklogColumn, DoneDisplay, DoneWindow,
             DataFile, AutomaticBackups, BackUpAttachments, LastBackup, Transfer,
-            AppIconLook, AppIcon,
+            AppIconLook, AppIcon, RunConnectors,
         })
         .ToList();
 

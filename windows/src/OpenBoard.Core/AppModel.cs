@@ -331,8 +331,25 @@ public sealed class AppModel : INotifyPropertyChanged
 
     public bool IsBlocked(string taskId) => blockedTaskIds.Contains(taskId);
 
+    public bool ConnectorSchedulerRunning { get; private set; }
+
+    public void SetConnectorScheduler(bool on)
+    {
+        if (ConnectorSchedulerRunning == on) return;
+        if (on && !Store.Hub("start").GetBoolean())
+            throw new CoreException(CoreErrorKind.Storage,
+                "Could not start the scheduler. Another window or openboard connector serve may already be running.");
+        if (!on) Store.Hub("stop");
+        ConnectorSchedulerRunning = on;
+    }
+
     public void RunAllConnectors()
     {
+        if (!ConnectorSchedulerRunning)
+        {
+            ErrorMessage = "Turn on Run enabled connectors in Settings › Connectors first.";
+            return;
+        }
         try
         {
             var errors = new List<string>();
