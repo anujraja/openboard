@@ -202,11 +202,14 @@ impl Connectors {
         loop {
             match lines.recv_timeout(Duration::from_millis(50)) {
                 Ok((true, line)) => match serde_json::from_str::<Value>(&line) {
-                    Ok(message @ Value::Object(_)) => {
+                    Ok(mut message @ Value::Object(_)) => {
+                        // Status, validation answers and questions also reach the app and status.json.
+                        // Mask decoded strings before publishing them, including JSON-escaped values.
+                        log.mask_values(&mut message);
                         read_message(&message, &mut outcome);
                         on_line(&message);
                         if message.get("error").is_some() {
-                            log.line(&line);
+                            log.line(&message.to_string());
                         }
                     }
                     _ => log.line(&line),
@@ -319,13 +322,29 @@ impl Log {
         let path = folder.join(OURS).join("log.txt");
         std::fs::create_dir_all(folder.join(OURS))?;
         let file = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
-        // Short values would mask ordinary words; secrets are longer than that.
-        let secrets = secrets.into_iter().filter(|secret| secret.len() >= 4).collect();
+        let mut secrets: Vec<_> = secrets.into_iter().filter(|secret| !secret.is_empty()).collect();
+        secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
         Ok(Log { path, file, secrets })
     }
 
+    fn mask(&self, text: &str) -> String {
+        self.secrets.iter().fold(text.to_string(), |s, secret| s.replace(secret.as_str(), "••••"))
+    }
+
+    fn mask_values(&self, value: &mut Value) {
+        if self.secrets.is_empty() {
+            return;
+        }
+        match value {
+            Value::String(s) => *s = self.mask(s),
+            Value::Object(fields) => fields.values_mut().for_each(|v| self.mask_values(v)),
+            Value::Array(items) => items.iter_mut().for_each(|v| self.mask_values(v)),
+            _ => {}
+        }
+    }
+
     fn line(&mut self, line: &str) {
-        let masked = self.secrets.iter().fold(line.to_string(), |line, secret| line.replace(secret.as_str(), "••••"));
+        let masked = self.mask(line);
         let _ = writeln!(self.file, "{masked}");
     }
 
@@ -382,6 +401,26 @@ fn helper_for(exe: &Path, windows: bool) -> PathBuf {
 #[cfg(test)]
 mod helper_tests {
     use super::*;
+
+    #[test]
+    fn mask_connector_replies_before_showing_or_persisting_them() {
+        let root = std::env::temp_dir().join(format!("openboard-output-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let log = Log::open(&root, vec!["abc".into(), "abc-123".into(), "two\"words".into()]).unwrap();
+        let mut message = serde_json::json!({
+            "status": "Sync abc-123", "error": "two\"words", "progress": 0.5,
+            "options": [{"label": "abc", "value": "first"}]
+        });
+        log.mask_values(&mut message);
+        let mut outcome = Outcome::default();
+        read_message(&message, &mut outcome);
+        assert_eq!(outcome.status, "Sync ••••");
+        assert_eq!(outcome.error, "••••");
+        assert_eq!(outcome.progress, Some(0.5));
+        assert_eq!(outcome.answer.unwrap()["options"][0]["label"], "••••");
+        drop(log);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn a_connector_calls_the_command_beside_the_app() {
